@@ -1,0 +1,6 @@
+{
+  "name": "Claim Housing Disrepair",
+  "description": "Check if you qualify for a 100% No Win, No Fee UK housing disrepair claim in under 60 seconds. For council and housing association tenants.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
