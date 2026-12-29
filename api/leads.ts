@@ -595,8 +595,9 @@ async function sendViaResend(email: OutgoingEmail, from: string): Promise<void> 
 
 async function sendViaSmtp(email: OutgoingEmail, from: string): Promise<void> {
   const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
   const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+  const rawPass = process.env.SMTP_PASS?.trim() || '';
+  const pass = host.toLowerCase().includes('gmail') ? rawPass.replace(/\s+/g, '') : rawPass;
   const port = Number(process.env.SMTP_PORT) || 465;
   const secure = port === 465;
 
@@ -630,14 +631,28 @@ async function sendEmail(provider: MailProvider, email: OutgoingEmail): Promise<
   throw new Error('No email provider configured');
 }
 
-function getDeliveryFailureHint(provider: MailProvider): string {
-  if (provider === 'smtp') {
-    return 'We could not deliver your enquiry email right now. Please double-check your SMTP settings (for Gmail, use a 16-character App Password in SMTP_PASS) and try again.';
-  }
+function getSafeReasonHint(provider: MailProvider, reason: unknown): string {
+  const msg = reason instanceof Error ? reason.message : String(reason || '');
+  const lower = msg.toLowerCase();
+
   if (provider === 'resend') {
-    return 'We could not deliver your enquiry email right now. Please check that your RESEND_API_KEY is valid and your sending domain is verified in Resend, then try again.';
+    if (lower.includes('403') || lower.includes('verify') || lower.includes('domain') || lower.includes('testing emails')) {
+      return 'Resend requires verifying your sending domain (reclaim-housing-disrepair.co.uk) and matching MAIL_FROM before sending to external email addresses.';
+    }
+    if (lower.includes('401') || lower.includes('invalid') || lower.includes('api key')) {
+      return 'Your RESEND_API_KEY was rejected. Check that the full key starting with re_ is saved and redeploy.';
+    }
+    return 'Resend could not send this email. Check your RESEND_API_KEY, MAIL_FROM, and Resend logs.';
   }
-  return 'We could not deliver your enquiry email right now. Please try again shortly or contact us directly.';
+
+  if (provider === 'smtp') {
+    if (lower.includes('535') || lower.includes('eauth') || lower.includes('invalid login') || lower.includes('username and password')) {
+      return 'SMTP login was rejected. For Gmail, enable 2-Step Verification and use a 16-character Google App Password in SMTP_PASS.';
+    }
+    return 'SMTP could not send this email. Check SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS.';
+  }
+
+  return 'Email delivery is not configured on this server.';
 }
 
 export default async function handler(req: VercelRequestLike, res: ServerResponse): Promise<void> {
@@ -687,6 +702,8 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
       deliveryMode: 'not_configured',
       teamNotified: false,
       userNotified: false,
+      warning:
+        'No email provider is configured yet (RESEND_API_KEY or SMTP_USER/SMTP_PASS missing in environment variables).',
     });
     return;
   }
@@ -724,9 +741,16 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
   if (!teamNotified && !userNotified) {
     sendJson(res, 502, {
       success: false,
-      error: getDeliveryFailureHint(provider),
+      error: getSafeReasonHint(provider, teamResult.status === 'rejected' ? teamResult.reason : userResult.status === 'rejected' ? userResult.reason : ''),
     });
     return;
+  }
+
+  let warning: string | undefined;
+  if (!teamNotified) {
+    warning = `Team notification failed: ${getSafeReasonHint(provider, teamResult.status === 'rejected' ? teamResult.reason : '')}`;
+  } else if (!userNotified) {
+    warning = `User confirmation failed: ${getSafeReasonHint(provider, userResult.status === 'rejected' ? userResult.reason : '')}`;
   }
 
   sendJson(res, 200, {
@@ -736,5 +760,6 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
     deliveryMode: 'live',
     teamNotified,
     userNotified,
+    ...(warning ? { warning } : {}),
   });
 }

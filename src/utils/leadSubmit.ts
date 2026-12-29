@@ -30,6 +30,7 @@ export interface LeadSubmitResponse {
   deliveryMode: 'live' | 'not_configured';
   teamNotified: boolean;
   userNotified: boolean;
+  warning?: string;
 }
 
 export function formatGBP(amount: number): string {
@@ -102,5 +103,8 @@ export async function submitLead(payload: LeadSubmissionRequest): Promise<LeadSu
     deliveryMode: data.deliveryMode === 'live' ? 'live' : 'not_configured',
     teamNotified: Boolean(data.teamNotified),
     userNotified: Boolean(data.userNotified),
+    ...(typeof data.warning === 'string' && data.warning.length > 0
+      ? { warning: data.warning }
+      : {}),
   };
 }

@@ -349,10 +349,9 @@ export function EligibilityWizard({ preselectedIssueRequest }: EligibilityWizard
               </p>
             )}
 
-            {confirmation.result.deliveryMode === 'not_configured' && (
+            {confirmation.result.warning && (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
-                Email delivery is not yet configured on this server. Add SMTP or Resend credentials
-                in environment settings to enable instant team and user email notifications.
+                {confirmation.result.warning}
               </p>
             )}
 
