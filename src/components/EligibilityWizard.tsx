@@ -27,15 +27,13 @@ import {
   WIZARD_STEPS,
 } from '../config/site';
 import {
-  calculateEstimatedTier,
-  type EstimatedTier,
   extractUtmParams,
   formatPostcode,
-  generateReferenceId,
   isValidEmail,
   isValidUkPhone,
   isValidUkPostcode,
-  type LeadPayload,
+  type LeadSubmissionRequest,
+  type LeadSubmitResponse,
   submitLead,
 } from '../utils/leadSubmit';
 
@@ -85,8 +83,8 @@ export function EligibilityWizard({ preselectedIssueRequest }: EligibilityWizard
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmation, setConfirmation] = useState<{
-    payload: LeadPayload;
-    estimatedTier: EstimatedTier;
+    payload: LeadSubmissionRequest;
+    result: LeadSubmitResponse;
   } | null>(null);
 
   useEffect(() => {
@@ -198,10 +196,7 @@ export function EligibilityWizard({ preselectedIssueRequest }: EligibilityWizard
     setIsSubmitting(true);
 
     const utms = extractUtmParams();
-    const estimatedTier = calculateEstimatedTier(selectedIssues, reportedStatus, impactStatus);
-    const payload: LeadPayload = {
-      source: 'uk-housing-disrepair',
-      reference_id: generateReferenceId(),
+    const payload: LeadSubmissionRequest = {
       full_name: fullName.trim(),
       phone: phone.trim(),
       email: email.trim(),
@@ -216,17 +211,19 @@ export function EligibilityWizard({ preselectedIssueRequest }: EligibilityWizard
       utm_medium: utms.utm_medium,
       utm_campaign: utms.utm_campaign,
       page_url: typeof window !== 'undefined' ? window.location.href : '',
-      submitted_at: new Date().toISOString(),
     };
 
     try {
-      await submitLead(payload);
-      setConfirmation({ payload, estimatedTier });
-    } catch {
+      const result = await submitLead(payload);
+      setConfirmation({ payload, result });
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'We could not send your enquiry to our assessment team right now. Please check your connection and try again.';
       setErrors((prev) => ({
         ...prev,
-        submit:
-          'We could not send your enquiry to our assessment team right now. Please check your connection and try again.',
+        submit: message,
       }));
     } finally {
       setIsSubmitting(false);
@@ -328,22 +325,36 @@ export function EligibilityWizard({ preselectedIssueRequest }: EligibilityWizard
               <div>
                 <p className="text-xs text-slate-500 mb-1">Reference ID</p>
                 <p className="font-mono tabular-nums text-base font-semibold text-[#0B2536]">
-                  #{confirmation.payload.reference_id}
+                  #{confirmation.result.referenceId}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-slate-500 mb-1">Estimated Claim Tier</p>
                 <p className="font-mono tabular-nums text-base font-semibold text-[#059669]">
-                  {confirmation.estimatedTier.indicativeRange}
+                  {confirmation.result.estimatedTier.indicativeRange}
                 </p>
               </div>
               <div className="col-span-2 pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                 <span className="font-medium text-[#0B2536]">
-                  {confirmation.estimatedTier.label}
+                  {confirmation.result.estimatedTier.label}
                 </span>
-                <span>{confirmation.estimatedTier.priority}</span>
+                <span>{confirmation.result.estimatedTier.priority}</span>
               </div>
             </div>
+
+            {confirmation.result.deliveryMode === 'live' && confirmation.result.userNotified && (
+              <p className="text-xs text-[#059669] bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
+                A confirmation email has been sent to{' '}
+                <span className="font-medium text-[#0B2536]">{confirmation.payload.email}</span>.
+              </p>
+            )}
+
+            {confirmation.result.deliveryMode === 'not_configured' && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
+                Email delivery is not yet configured on this server. Add SMTP or Resend credentials
+                in environment settings to enable instant team and user email notifications.
+              </p>
+            )}
 
             <div className="space-y-2.5 text-sm text-slate-700">
               <p className="font-semibold text-[#0B2536]">What happens next</p>

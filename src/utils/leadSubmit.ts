@@ -1,29 +1,35 @@
-import { type DisrepairIssueId, SITE_CONFIG } from '../config/site';
+import { type DisrepairIssueId } from '../config/site';
 
-export interface LeadPayload {
-  source: string;
-  reference_id: string;
+export interface LeadSubmissionRequest {
+  property_type: string;
+  disrepair_issues: DisrepairIssueId[];
+  reported_to_landlord: string;
+  health_or_belongings_impact: string;
   full_name: string;
   phone: string;
   email: string;
   postcode: string;
   callback_time: string;
-  property_type: string;
-  disrepair_issues: DisrepairIssueId[];
-  reported_to_landlord: string;
-  health_or_belongings_impact: string;
   gdpr_consent: boolean;
   utm_source: string;
   utm_medium: string;
   utm_campaign: string;
   page_url: string;
-  submitted_at: string;
 }
 
 export interface EstimatedTier {
   label: string;
   indicativeRange: string;
   priority: string;
+}
+
+export interface LeadSubmitResponse {
+  success: boolean;
+  referenceId: string;
+  estimatedTier: EstimatedTier;
+  deliveryMode: 'live' | 'not_configured';
+  teamNotified: boolean;
+  userNotified: boolean;
 }
 
 export function formatGBP(amount: number): string {
@@ -69,67 +75,32 @@ export function extractUtmParams(): {
   };
 }
 
-export function generateReferenceId(): string {
-  const randomDigits = Math.floor(10000 + Math.random() * 89999);
-  return `${SITE_CONFIG.referencePrefix}-${randomDigits}`;
-}
+export async function submitLead(payload: LeadSubmissionRequest): Promise<LeadSubmitResponse> {
+  const response = await fetch('/api/leads', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
 
-export function calculateEstimatedTier(
-  issues: DisrepairIssueId[],
-  reported: string,
-  impact: string,
-): EstimatedTier {
-  let score = issues.length;
+  const data = (await response.json().catch(() => null)) as
+    | (Partial<LeadSubmitResponse> & { error?: string })
+    | null;
 
-  if (reported === 'Yes, over 3 months ago') {
-    score += 3;
-  } else if (reported === 'Yes, recently (under 3 months)') {
-    score += 1;
+  if (!response.ok || !data || !data.success || !data.referenceId || !data.estimatedTier) {
+    throw new Error(
+      data?.error ||
+        'We could not send your enquiry to our assessment team right now. Please try again.',
+    );
   }
 
-  if (impact === 'Both Health & Belongings') {
-    score += 3;
-  } else if (
-    impact === 'Yes — Health / Breathing Issues' ||
-    impact === 'Yes — Damaged Furniture / Clothes'
-  ) {
-    score += 2;
-  }
-
-  if (issues.includes('damp_mould') || issues.includes('heating_boiler')) {
-    score += 1;
-  }
-
-  if (score >= 7) {
-    return {
-      label: 'High-Priority Statutory Claim Tier',
-      indicativeRange: '£3,500 – £8,500+*',
-      priority: 'Priority Review',
-    };
-  }
-  if (score >= 4) {
-    return {
-      label: 'Enhanced Disrepair Tier',
-      indicativeRange: '£2,000 – £5,000+*',
-      priority: 'Fast-Track Survey',
-    };
-  }
-  return {
-    label: 'Initial Repair & Review Tier',
-    indicativeRange: '£1,200 – £3,000+*',
-    priority: 'Standard Assessment',
-  };
-}
-
-export async function submitLead(payload: LeadPayload): Promise<{
-  success: boolean;
-  referenceId: string;
-  deliveryMode: string;
-}> {
-  await new Promise((resolve) => setTimeout(resolve, 950));
   return {
     success: true,
-    referenceId: payload.reference_id,
-    deliveryMode: 'demo',
+    referenceId: data.referenceId,
+    estimatedTier: data.estimatedTier,
+    deliveryMode: data.deliveryMode === 'live' ? 'live' : 'not_configured',
+    teamNotified: Boolean(data.teamNotified),
+    userNotified: Boolean(data.userNotified),
   };
 }
