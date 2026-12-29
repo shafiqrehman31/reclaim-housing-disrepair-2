@@ -655,6 +655,24 @@ function getSafeReasonHint(provider: MailProvider, reason: unknown): string {
   return 'Email delivery is not configured on this server.';
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function sendEmailWithRetry(provider: MailProvider, email: OutgoingEmail): Promise<void> {
+  try {
+    await sendEmail(provider, email);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (provider === 'resend' && (msg.includes('429') || msg.includes('rate'))) {
+      await sleep(1100);
+      await sendEmail(provider, email);
+      return;
+    }
+    throw err;
+  }
+}
+
 export default async function handler(req: VercelRequestLike, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -701,6 +719,8 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
       estimatedTier,
       deliveryMode: 'not_configured',
       teamNotified: false,
+      teamSentCount: 0,
+      teamTotalCount: TEAM_RECIPIENTS.length,
       userNotified: false,
       warning:
         'No email provider is configured yet (RESEND_API_KEY or SMTP_USER/SMTP_PASS missing in environment variables).',
@@ -711,46 +731,67 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
   const teamMail = buildTeamEmail(lead, estimatedTier);
   const userMail = buildUserEmail(lead, estimatedTier);
 
-  const [teamResult, userResult] = await Promise.allSettled([
-    sendEmail(provider, {
-      to: TEAM_RECIPIENTS,
-      subject: teamMail.subject,
-      text: teamMail.text,
-      html: teamMail.html,
-      replyTo: sanitizeHeader(lead.email),
-    }),
-    sendEmail(provider, {
+  // Send each team recipient separately with gentle pacing to avoid Resend 2 req/s limits
+  // and prevent one bounced/filtered address from blocking the other inboxes.
+  let teamSentCount = 0;
+  let firstTeamError: unknown = null;
+  for (let i = 0; i < TEAM_RECIPIENTS.length; i += 1) {
+    const recipient = TEAM_RECIPIENTS[i];
+    if (provider === 'resend' && i > 0) {
+      await sleep(600);
+    }
+    try {
+      await sendEmailWithRetry(provider, {
+        to: recipient,
+        subject: teamMail.subject,
+        text: teamMail.text,
+        html: teamMail.html,
+        replyTo: sanitizeHeader(lead.email),
+      });
+      teamSentCount += 1;
+    } catch (err) {
+      if (!firstTeamError) firstTeamError = err;
+      console.error(`Failed to send team notification to recipient #${i + 1}:`, err);
+    }
+  }
+
+  if (provider === 'resend') {
+    await sleep(600);
+  }
+
+  let userNotified = false;
+  let userError: unknown = null;
+  try {
+    await sendEmailWithRetry(provider, {
       to: lead.email,
       subject: userMail.subject,
       text: userMail.text,
       html: userMail.html,
       replyTo: BRAND_EMAIL,
-    }),
-  ]);
-
-  const teamNotified = teamResult.status === 'fulfilled';
-  const userNotified = userResult.status === 'fulfilled';
-
-  if (!teamNotified) {
-    console.error('Failed to send team lead notification email:', teamResult.reason);
-  }
-  if (!userNotified) {
-    console.error('Failed to send user confirmation email:', userResult.reason);
+    });
+    userNotified = true;
+  } catch (err) {
+    userError = err;
+    console.error('Failed to send user confirmation email:', err);
   }
 
-  if (!teamNotified && !userNotified) {
+  const teamNotified = teamSentCount === TEAM_RECIPIENTS.length;
+
+  if (teamSentCount === 0 && !userNotified) {
     sendJson(res, 502, {
       success: false,
-      error: getSafeReasonHint(provider, teamResult.status === 'rejected' ? teamResult.reason : userResult.status === 'rejected' ? userResult.reason : ''),
+      error: getSafeReasonHint(provider, firstTeamError ?? userError),
     });
     return;
   }
 
   let warning: string | undefined;
-  if (!teamNotified) {
-    warning = `Team notification failed: ${getSafeReasonHint(provider, teamResult.status === 'rejected' ? teamResult.reason : '')}`;
+  if (teamSentCount === 0) {
+    warning = `Enquiry notification failed for all team inboxes: ${getSafeReasonHint(provider, firstTeamError)}`;
+  } else if (teamSentCount < TEAM_RECIPIENTS.length) {
+    warning = `Enquiry notification reached ${teamSentCount} of ${TEAM_RECIPIENTS.length} team inboxes. ${getSafeReasonHint(provider, firstTeamError)}`;
   } else if (!userNotified) {
-    warning = `User confirmation failed: ${getSafeReasonHint(provider, userResult.status === 'rejected' ? userResult.reason : '')}`;
+    warning = `User confirmation failed: ${getSafeReasonHint(provider, userError)}`;
   }
 
   sendJson(res, 200, {
@@ -759,6 +800,8 @@ export default async function handler(req: VercelRequestLike, res: ServerRespons
     estimatedTier,
     deliveryMode: 'live',
     teamNotified,
+    teamSentCount,
+    teamTotalCount: TEAM_RECIPIENTS.length,
     userNotified,
     ...(warning ? { warning } : {}),
   });
