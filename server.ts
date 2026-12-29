@@ -666,10 +666,15 @@ async function startServer() {
     }
 
     if (!teamNotified && !userNotified) {
+      const errorHint =
+        provider === 'smtp'
+          ? 'We could not deliver your enquiry email right now. Please double-check your SMTP settings (for Gmail, use a 16-character App Password in SMTP_PASS) and try again.'
+          : provider === 'resend'
+            ? 'We could not deliver your enquiry email right now. Please check that your RESEND_API_KEY is valid and your sending domain is verified in Resend, then try again.'
+            : 'We could not deliver your enquiry email right now. Please try again shortly or contact us directly.';
       res.status(502).json({
         success: false,
-        error:
-          'We could not deliver your enquiry email right now. Please try again shortly or contact us directly.',
+        error: errorHint,
       });
       return;
     }
