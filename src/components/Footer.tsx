@@ -29,10 +29,6 @@ export function Footer({ onOpenLegal, onStartCheck }: FooterProps) {
             </p>
             <div className="text-xs text-slate-300 space-y-1.5 pt-1">
               <p>
-                Phone:{' '}
-                <span className="font-mono text-slate-100">{SITE_CONFIG.phonePlaceholder}</span>
-              </p>
-              <p>
                 Email:{' '}
                 <a
                   href={`mailto:${SITE_CONFIG.emailPlaceholder}`}

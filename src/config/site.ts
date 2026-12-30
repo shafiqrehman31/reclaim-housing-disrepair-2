@@ -43,12 +43,11 @@ export const SITE_CONFIG = {
   domain: 'reclaim-housing-disrepair.co.uk',
   siteUrl: 'https://reclaim-housing-disrepair.co.uk',
   shortMark: 'CHD',
-  legalEntityName: '[Legal Entity Name — Pending Finalization]',
+  legalEntityName: 'Claim Housing Disrepair (reclaim-housing-disrepair.co.uk)',
   tagline: 'UK Social Housing Disrepair Specialists',
-  phonePlaceholder: '[0800 XXX XXXX]',
   emailPlaceholder: 'claims@reclaim-housing-disrepair.co.uk',
   regulatoryBodyNote:
-    'Claim Housing Disrepair is a trading style of [Legal Entity Name — Pending Finalization]. Regulated legal/claims service operating under No Win, No Fee terms (standard success fee up to 25% inc. VAT applies only if your claim succeeds).',
+    'Claim Housing Disrepair connects council and housing association tenants with regulated partner solicitors operating under No Win, No Fee terms (standard success fee up to 25% inc. VAT applies only if your claim succeeds).',
   feeDisclosure:
     'No Win, No Fee (Conditional Fee Agreement). You pay nothing upfront. A standard success fee of up to 25% (inc. VAT) of the compensation recovered applies only if your claim succeeds. If your claim is unsuccessful, there is no legal fee to pay, subject to compliance with the agreement terms. You may also pursue a complaint directly with your landlord or the Housing Ombudsman Service free of charge.',
   referencePrefix: 'CHD',
